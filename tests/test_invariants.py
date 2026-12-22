@@ -28,7 +28,7 @@ REAL_HOME = pathlib.Path(os.path.expanduser("~")).resolve()
 
 #: Commands that do not touch the palace. Everything else must honour
 #: --dry-run; adding a name here is a deliberate claim, not a shortcut.
-READ_ONLY = {"where", "check", "brief", "serve", "doctor", "hook", "sweep", "inbox"}
+READ_ONLY = {"where", "check", "brief", "serve", "doctor", "hook", "sweep", "inbox", "setup"}
 
 
 def subcommands() -> dict:

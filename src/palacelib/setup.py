@@ -42,6 +42,7 @@ class Plan:
     home: Path | None = None
     profile: str = profile_mod.DEFAULT_PROFILE
     move_from: Path | None = None
+    wire: tuple = ()            # which agents to set up, by target name
 
     @property
     def writes_content(self) -> bool:
@@ -180,3 +181,147 @@ def likely_homes(cwd: Path) -> list[Path]:
 def default_home_for(cwd: Path) -> Path:
     """Where to suggest when nothing exists yet."""
     return Path.home() / "memory"
+
+
+# ================================================================ the form
+#
+# A window and a terminal menu collecting the same decision differently is how
+# two setups end up doing subtly different things, and how one of them quietly
+# stops being tested. So both doors end here: four answers in, one validated
+# plan out, and one function that applies it.
+
+
+@dataclass(frozen=True)
+class Report:
+    """What actually happened, in the order it happened."""
+    done: list
+    problems: list
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def plan_from_form(home: str, profile: str, action: str = "create",
+                   move_from: str | None = None, wire=()) -> Plan:
+    """Validate a filled-in form, or refuse with a sentence someone can act on.
+
+    Everything that can be checked is checked *here*, before a single byte
+    moves. A setup screen that validates halfway through is a setup screen that
+    leaves people with half a palace and a traceback.
+    """
+    from . import profile as _p
+    text = str(home or "").strip()
+    if not text:
+        raise SetupError("Say where the palace should live.")
+    target = Path(text).expanduser().resolve()
+
+    if action == "adopt":
+        if not anchor.is_palace(target):
+            raise SetupError(f"There is no palace at {target} to use.")
+        return Plan(action="adopt", home=target)
+
+    if action == "move":
+        if not move_from:
+            raise SetupError("Say which palace to move.")
+        source = Path(move_from).expanduser().resolve()
+        if not anchor.is_palace(source):
+            raise SetupError(f"There is no palace at {source} to move.")
+        if anchor.is_palace(target):
+            raise SetupError(
+                f"{target} already holds a palace. Moving into it would merge "
+                f"two sets of rooms, which nobody can untangle afterwards. "
+                f"Pick an empty folder.")
+        return Plan(action="move", home=target, move_from=source,
+                    profile=_profile_or_raise(profile), wire=tuple(wire))
+
+    if anchor.is_palace(target):
+        raise SetupError(
+            f"{target} already holds a palace. Choose 'use it where it is' to "
+            f"point this machine at it, or pick an empty folder.")
+    return Plan(action="create", home=target,
+                profile=_profile_or_raise(profile), wire=tuple(wire))
+
+
+def _profile_or_raise(name: str) -> str:
+    from . import profile as _p
+    if name not in _p.shipped():
+        raise SetupError(f"{name!r} is not a dialect that ships with this "
+                         f"engine. Choose one of: {', '.join(_p.shipped())}.")
+    return name
+
+
+def describe(plan: Plan) -> str:
+    """What is about to happen, in full. The last moment to say no."""
+    from . import anchor as _a
+    lines = []
+    if plan.action == "create":
+        lines.append(f"Create a palace at {plan.home}, speaking "
+                     f"{plan.profile}.")
+    elif plan.action == "move":
+        lines.append(f"Move the palace from {plan.move_from} to {plan.home}.")
+    elif plan.action == "adopt":
+        lines.append(f"Use the palace already at {plan.home}. Nothing in it "
+                     f"will be written.")
+    else:
+        return "Nothing will happen."
+
+    lines.append(f"Record it in {_a.DEFAULT_CONFIG}, so every later session "
+                 f"finds it. (palace.json)")
+    for name in plan.wire:
+        lines.append(f"Wire {name}: an anchor, the checkpoint skill, the MCP "
+                     f"server and the lifecycle hooks. Reversible with "
+                     f"`palace uninstall`.")
+    if not plan.wire:
+        lines.append("Wire no agents for now — `palace install` does it later.")
+    return "\n".join(lines)
+
+
+def apply_plan(plan: Plan, config_path=None) -> Report:
+    """Carry out a validated plan. The palace first, the wiring after.
+
+    Order matters: wiring an agent is the part most likely to fail on a strange
+    machine, and failing there must not leave someone with no palace. The
+    palace is the thing; the wiring is a convenience on top of it.
+    """
+    from . import cli as _cli, okf, profile as _p, state, targets as _t
+
+    done: list[str] = []
+    problems: list[str] = []
+
+    if plan.action == "move":
+        move_palace(plan.move_from, plan.home)
+        done.append(f"moved the palace to {plan.home}")
+    elif plan.action == "create":
+        prof = _p.builtin(plan.profile)
+        lay = anchor.Layout(plan.home, prof)
+        lay.rooms_dir.mkdir(parents=True, exist_ok=True)
+        _cli._write(lay.profile_file,
+                    (_p.BUILTIN_DIR / f"{plan.profile}.toml")
+                    .read_text(encoding="utf-8"))
+        _cli._write(lay.state, state.render(state.new(prof)))
+        head = (f"# {prof.decisions.title}" + chr(10) * 2
+                + prof.decisions.table.header + chr(10)
+                + prof.decisions.table.rule + chr(10))
+        _cli._write(lay.decisions, okf.migrate_decisions(head, prof))
+        _cli._write(lay.index, okf.render_index(lay, {}, 0, ""))
+        done.append(f"created the palace at {plan.home}")
+    else:
+        done.append(f"using the palace at {plan.home}")
+
+    cfg = anchor.write_config(plan.home, config_path=config_path)
+    done.append(f"recorded the home in {cfg}")
+
+    lay = anchor.Layout(plan.home)
+    for name in plan.wire:
+        try:
+            target = _t.get(name)
+        except KeyError as e:
+            problems.append(str(e))
+            continue
+        try:
+            target.install(lay)
+            done.append(f"wired {name}")
+        except Exception as e:                  # the palace already exists
+            problems.append(f"{name}: {e}")
+    return Report(done=done, problems=problems)

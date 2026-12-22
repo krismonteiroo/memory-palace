@@ -1,6 +1,7 @@
 """``palace`` — the only door into the palace.
 
-    palace init --home <path>         make a palace where there was none
+    palace setup                      the window: where it lives, which agents
+    palace init [--home <path>]       the same thing, in the terminal
     palace install [--target T]       wire this machine's agents to it
     palace uninstall [--target T]     take that wiring back out
     palace doctor                     where the palace is, what is wired
@@ -43,7 +44,8 @@ from pathlib import Path
 
 from . import (anchor, audit, brief as brief_mod, decisions, mcp as mcp_mod,
                hooks as hooks_mod, ingest as ingest_mod, okf,
-               profile as profile_mod, rooms, setup as setup_mod, state,
+               gui as gui_mod, profile as profile_mod, rooms,
+               setup as setup_mod, state,
                sweep as sweep_mod, targets)
 from .anchor import Layout, PalaceNotFound
 
@@ -111,6 +113,27 @@ _state = audit.load_state
 def _ask(prompt: str, default: str = "") -> str:
     shown = f"{prompt} [{default}]: " if default else f"{prompt}: "
     return input(shown)
+
+
+def cmd_setup(args) -> int:
+    """The window. Falls back to the terminal menu where there is no screen."""
+    found = setup_mod.likely_homes(Path.cwd())
+    default = found[0] if found else setup_mod.default_home_for(Path.cwd())
+    if not gui_mod.available():
+        print("no window can be opened here; using the terminal instead",
+              file=sys.stderr)
+        return cmd_init(argparse.Namespace(
+            home="", profile=profile_mod.DEFAULT_PROFILE, dry_run=False,
+            config=args.config, sub_config=None))
+    report = gui_mod.run(default_home=default, found=found)
+    if report is None:
+        print("cancelled; nothing was written", file=sys.stderr)
+        return 1
+    for line in report.done:
+        print(line)
+    for line in report.problems:
+        print(line, file=sys.stderr)
+    return 0 if report.ok else 1
 
 
 def cmd_init(args) -> int:
@@ -654,6 +677,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--dry-run", action="store_true",
                        help="print what would change; write nothing")
         return p
+
+    p = sub.add_parser("setup")
+    p.set_defaults(func=cmd_setup, needs_palace=False)
 
     p = mutating(sub.add_parser("init"))
     p.add_argument("--home",
