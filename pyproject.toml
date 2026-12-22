@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memory-palace"
+version = "0.2.0"
+description = "Curated, portable memory for AI coding agents — rooms, decisions and an atrium, in plain Markdown"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Kristoffer Monteiro" }]
+keywords = ["ai", "agents", "memory", "okf", "mcp", "markdown"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Documentation",
+]
+dependencies = []   # stdlib only, by design
+
+[project.scripts]
+palace = "palacelib.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/krismonteiroo/memory-palace"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+palacelib = ["profiles/*.toml", "anchor/*.tmpl", "skills/**/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

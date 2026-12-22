@@ -1,0 +1,37 @@
+## Memory palace
+
+Durable state for work that spans sessions. It is not a knowledge base: it holds
+what is true **now** and **why**, and points at everything else.
+
+- Atrium — "where am I": `{home}/STATE.md`. **Read it before touching work in
+  progress.**
+- Room — one project: `{home}/palace/rooms/<slug>.md`. Open it before acting on
+  that project.
+- Decisions and their reasons: `{home}/palace/decisions.md`. A room cites only
+  the `D-NNN`; the text lives there and nowhere else.
+
+The fastest way in is one command, which joins all three for you:
+
+```
+palace brief <room>
+```
+
+If MCP tools are available, `palace_brief`, `palace_room`, `palace_search` and
+`palace_decide` do the same without leaving the session.
+
+### When a room is born
+
+When **any** of these is true: the work came back in a **second session** · it
+has its **own repo or folder** · a **durable fact** appeared (a decision with a
+reason, a person with a nuance, a trap that cost time) · the owner said it is a
+project. Until then it is one line in the atrium, and it disappears on its own
+if the work does not return. That is what stops forty rooms for forty one-off
+tasks.
+
+Opened in a folder with no room: ask **once** whether it is a project. If it is
+not, `palace ignore --path <folder>` and never ask again.
+
+### Never
+
+Never invent a fact to fill a section — an empty one is honest. Never copy
+living state into a room; point at it. Never delete a decision; supersede it.

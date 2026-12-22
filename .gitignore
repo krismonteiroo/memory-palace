@@ -1,0 +1,15 @@
+
+# Local safety net from Phase 0 - machine state, not project content
+_backup_*/
+
+# Python bytecode — build output, never project content
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# A palace's content is never part of the engine's repository. It lives
+# wherever its owner chose, and `palace init` is what asks. These two are
+# ignored so that someone who develops the engine from inside their own
+# palace — which is how this one started — cannot commit it by accident.
+/palace/
+/STATE.md

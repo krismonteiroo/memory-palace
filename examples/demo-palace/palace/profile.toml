@@ -1,0 +1,70 @@
+# en — the default dialect, used when a palace declares none.
+#
+# Copy this into your palace as `palace/profile.toml` and change the words:
+# the engine reads the sections from here, so renaming "Traps" to anything else
+# renames it everywhere, including in `palace check` and the web view.
+
+language = "en"
+autoclose = "nudge"
+
+[floor_plan]
+sections = [
+  "Now",          # snapshot: the detail behind the atrium line
+  "Door",         # what the project is, in two lines
+  "Shelf",        # pointers, never copies
+  "Decisions",    # D-NNN ids only
+  "People",       # who is who, and the nuance
+  "Traps",        # what cost time once
+  "Corridors",    # [[links]] to other rooms
+]
+now = "Now"
+decisions = "Decisions"
+corridors = "Corridors"
+door = "Door"
+
+[statuses]
+active = "active"
+dormant = "dormant"
+closed = "closed"
+
+[limits]
+state_lines = 80
+now_lines = 8
+room_lines = 150
+stale_days = 30
+ball_stale_days = 14
+
+[atrium]
+title = "STATE"
+now_heading = "Now"
+active_heading = "Active projects"
+archive_heading = "Dormant / closed"
+archive_pointer = "see `palace/rooms/`"
+empty_now = "(nothing in flight)"
+columns = ["Room", "State", "Next step"]
+
+[decisions]
+title = "Decisions"
+columns = ["ID", "Date", "Project", "Decision", "Why", "Source"]
+
+[ball]
+# "ball with Ana" · "ball with **Ana Reyes**" · "ball stuck with Ana" ·
+# "waiting on Ana" — leave empty to switch the prose fallback off entirely,
+# in which case only a declared owner counts.
+pattern = '(?:ball|waiting)\s+(?:(stuck)\s+)?(?:with|on)\s+\*{0,2}([A-Z][\w.]*(?:\s+[A-Z][\w.]*)?)'
+self_names = ["me"]
+self_label = "you"
+
+[phrases]
+default_next = "define the next step"
+birth_what = "room '{slug}' is born in the palace"
+birth_why = "origin: {origin}"
+birth_source = "palace new"
+origins = ["mail", "repo", "conversation", "declared"]
+
+# What an OKF reader sees when it opens the bundle. Not the atrium's title:
+# the atrium is a document inside this collection, not the collection itself.
+[bundle]
+title = "Memory palace"
+description = "Curated memory for AI sessions: one file per project, one line per decision, and an atrium that says where things stand."
+license = ""

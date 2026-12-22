@@ -1,0 +1,70 @@
+# pt-BR — the dialect the first palace was written in.
+#
+# This file is not a translation of en.toml: it is the exact set of constants
+# that used to live inside the engine, lifted out unchanged. Every value here is
+# pinned by a parity test, because an existing palace has to cross the move to
+# profiles without a single room file being rewritten.
+
+language = "pt-BR"
+autoclose = "nudge"
+
+[floor_plan]
+sections = [
+  "Agora",              # snapshot: the detail behind the atrium line
+  "Porta",              # what the project is, in two lines
+  "Estante do estado",  # pointers, never copies
+  "Decisões",           # D-NNN ids only
+  "Pessoas",            # who is who, and the nuance
+  "Armadilhas",         # what cost time once
+  "Corredores",         # [[links]] to other rooms
+]
+now = "Agora"
+decisions = "Decisões"
+corridors = "Corredores"
+door = "Porta"
+
+[statuses]
+active = "ativo"
+dormant = "dormente"
+closed = "encerrado"
+
+[limits]
+state_lines = 80
+now_lines = 8
+room_lines = 150
+stale_days = 30
+ball_stale_days = 14
+
+[atrium]
+title = "STATE"
+now_heading = "Agora"
+active_heading = "Projetos ativos"
+archive_heading = "Dormentes / encerrados"
+archive_pointer = "ver `palace/rooms/`"
+empty_now = "(nada em curso)"
+columns = ["Sala", "Estado", "Próximo passo"]
+
+[decisions]
+title = "Decisões"
+columns = ["ID", "Data", "Projeto", "Decisão", "Porquê", "Fonte"]
+
+[ball]
+# "bola com o Ana" · "bola c/ a Ana" · "bola com o **Ana**" ·
+# "bola travada com a Ana" — the forms a room in this dialect writes.
+pattern = 'bola\s+(?:(travada)\s+)?c(?:om|/)\s*(?:o|a|os|as)?\s*\*{0,2}([A-ZÀ-Ý][\wÀ-ÿ.]*(?:\s+[A-ZÀ-Ý][\wÀ-ÿ.]*)?)'
+# Who "you" is in this palace. Personal, not dialect: put your own names
+# here — first name, nickname, whatever the rooms actually write.
+self_names = ["eu"]
+self_label = "você"
+
+[phrases]
+default_next = "definir o próximo passo"
+birth_what = "sala '{slug}' nasce no palácio"
+birth_why = "origem: {origin}"
+birth_source = "palace new"
+origins = ["mail", "repo", "conversa", "declarado"]
+
+[bundle]
+title = "Palácio da memória"
+description = "Memória curada das sessões de IA: um arquivo por projeto, uma linha por decisão, e um átrio que diz em que pé está cada coisa."
+license = ""

@@ -1,0 +1,20 @@
+# The palace is parsed byte for byte, and a frontmatter block that arrives as
+# "---\r\n" no longer matches: the room parses, silently loses `updated`,
+# `status` and `repo`, and nothing says why. Git's autocrlf would do exactly
+# that to anyone cloning on Windows, so every text file the engine reads or
+# writes is pinned to LF. The parsers tolerate CRLF anyway — belt and braces,
+# because a palace also gets edited by hand, in editors we do not choose.
+* text=auto eol=lf
+
+*.md   text eol=lf
+*.toml text eol=lf
+*.py   text eol=lf
+*.json text eol=lf
+*.yml  text eol=lf
+*.txt  text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.pptx binary
+*.docx binary
+*.pdf  binary
