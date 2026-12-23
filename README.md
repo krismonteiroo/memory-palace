@@ -108,15 +108,31 @@ Uninstall puts every host file back byte for byte. That is a test, not a hope.
 
 ## Memory that keeps itself
 
-The part that writes without being asked is graded by how much judgement it
-needs:
+**You should not have to type anything to resume a project.** Open a session in
+a folder a room owns and the agent is handed this, before you say a word:
+
+```
+You are in the project `orchard` (last written 58 days ago, status active).
+The atrium says: pump quoted — next: chase Dana on the spec sheet
+Waiting on someone else: Dana on "Spec sheet" (82 days).
+It has not been updated in a while, so check what it says is still true
+before acting on it.
+`palace_brief orchard` gives the room in full with the text of every
+decision it cites.
+```
+
+Short on purpose: it is injected into every session opened in that folder, so
+it carries the state, the next move, who is holding what — and the name of the
+tool that brings the rest. A real room's brief runs to 25,000 characters; that
+belongs behind a tool call, not in every session.
+
+The rest is graded by how much judgement it needs:
 
 - **The journal.** A lifecycle hook records one line of observable fact per
-  turn that changed something: when, where, how much moved. No prose, no
+  session that changed something: when, where, how much moved. No prose, no
   summary, nothing a model wrote.
-- **The nudge.** At session start, the agent is told what went unrecorded —
-  only when something actually is. This is the line that replaces *you*
-  remembering.
+- **The nudge.** When work has gone unrecorded, the orientation says so too.
+  This is the line that replaces *you* remembering.
 - **The close.** Optionally, at the end of a turn, the agent is asked to record
   the session itself before stopping.
 - **The sweep.** On a schedule, with no session at all: what has stopped

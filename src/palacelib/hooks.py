@@ -306,6 +306,52 @@ def _close_text(lay: Layout, slug: str, rows: list[dict]) -> str:
             f"skill for {where} — or say why it should not be recorded.")
 
 
+def orientation(lay: Layout, slug: str, today: dt.date) -> str:
+    """What a session opening in this project needs before it does anything.
+
+    The hook used to speak only when work had gone unrecorded, which made it a
+    chaser and not a guide: a clean room that had sat for two months said
+    nothing, the agent started blind, and someone had to type "resume X" — the
+    one thing this exists to make unnecessary.
+
+    Deliberately short. It is injected into *every* session opened in the
+    folder, so it carries the state, the next step, who is holding what, and
+    the name of the tool that brings the rest. Pasting a real brief here would
+    be twenty-five thousand characters of tax on every session.
+    """
+    from . import sweep as sweep_mod
+
+    room = audit.load_rooms(lay).get(slug)
+    if room is None:
+        return ""
+    st = audit.load_state(lay)
+    row = next((r for r in st.rows if r.room == slug), None)
+
+    age = audit.days_since(room.updated, today)
+    when = f"last written {age} days ago" if age > 0 else "written today"
+    out = [f"You are in the project `{slug}` ({when}, status "
+           f"{room.status or 'unstated'})."]
+    if row:
+        out.append(f"The atrium says: {row.status} — next: {row.next_step}")
+    elif room.description:
+        out.append(room.description)
+
+    waiting = [w for w in sweep_mod.run(lay, today).stale if w.room == slug]
+    if waiting:
+        who = "; ".join(f"{w.ball} on \"{w.title}\" ({w.age})"
+                        for w in waiting[:3])
+        out.append(f"Waiting on someone else: {who}.")
+
+    if age > lay.profile.limits.stale_days:
+        out.append("It has not been updated in a while, so check what it says "
+                   "is still true before acting on it.")
+    out.append(f"`palace_brief {slug}` (or `palace brief {slug}`) gives the "
+               f"room in full with the text of every decision it cites.")
+    # one fact per line: run together, the atrium's next step ran straight
+    # into the sentence after it
+    return chr(10).join(out)
+
+
 def _nudge_text(lay: Layout, slug: str, rows: list[dict]) -> str:
     since = min((r.get("date", "") for r in rows), default="")
     files = sum(int(r.get("files_changed") or 0) for r in rows)
@@ -425,11 +471,17 @@ def on_session_start(lay: Layout, payload: dict, today: dt.date | None = None,
     today = today or audit.today()
     slug = room_for(lay, cwd_of(payload))
     if not slug:
+        # orientation is for a project that exists. Speaking in every folder
+        # would be noise, and would push someone towards a room per errand.
         return {}
+
+    parts = [orientation(lay, slug, today)]
     rows = unrecorded(lay, slug, today)
-    if not rows:
+    if rows:
+        parts.append(_nudge_text(lay, slug, rows))
+    text = chr(10).join(p for p in parts if p).strip()
+    if not text:
         return {}
-    text = _nudge_text(lay, slug, rows)
     return (_claude_context("SessionStart", text) if host == "claude"
             else _antigravity_inject(text))
 

@@ -21,7 +21,7 @@ import json
 
 import pytest
 
-from palacelib import anchor, hooks
+from palacelib import anchor, audit, hooks
 
 from test_cli import build_home, snapshot
 
@@ -230,9 +230,14 @@ def test_the_journal_is_the_only_thing_the_stop_hook_writes(lay, repo):
 #  tier 2 — the nudge
 # ======================================================================
 
-def test_session_start_is_silent_when_there_is_nothing_due(lay, repo):
-    out = hooks.on_session_start(lay, start_payload(repo), today=TODAY)
-    assert out == {}
+def test_session_start_is_silent_only_where_no_room_owns_the_folder(lay,
+                                                                     tmp_path):
+    """It used to be silent whenever nothing was unrecorded, which made it a
+    chaser rather than a guide. Silence now means one thing: this folder is
+    not a project."""
+    stray = tmp_path / "nothing-here"
+    stray.mkdir()
+    assert hooks.on_session_start(lay, start_payload(stray), today=TODAY) == {}
 
 
 def test_session_start_names_what_went_unrecorded(lay, repo, prof):
@@ -266,7 +271,10 @@ def test_the_nudge_counts_only_sessions_newer_than_the_room(lay, repo, prof):
         rooms.render(rooms.touch(room, TODAY.isoformat())), encoding="utf-8")
     later = time.time() + 60
     os.utime(lay.room("orchard"), (later, later))
-    assert hooks.on_session_start(lay, start_payload(repo), today=TODAY) == {}
+    # the orientation still arrives; what must be gone is the chase
+    text = hooks.injected_text(
+        hooks.on_session_start(lay, start_payload(repo), today=TODAY), "claude")
+    assert "checkpoint" not in text.lower(), "it still asks for a checkpoint"
 
 
 def test_the_nudge_is_shaped_the_way_each_host_reads_it(lay, repo):
@@ -617,3 +625,93 @@ def test_a_journal_row_carries_the_moment_not_just_the_day(lay, repo):
                   autoclose="nudge", today=TODAY)
     row = hooks.read_journal(lay, TODAY)[0]
     assert "at" in row and "T" in row["at"], row
+
+
+# ======================================================================
+#  a session that opens in a room is told so, without being asked
+# ======================================================================
+
+def test_opening_in_a_room_hands_over_its_state_unprompted(lay, repo, prof):
+    """The gap the owner found: the hook only spoke when work had gone
+    unrecorded, so a clean room that had sat for two months said nothing at
+    all. The agent then started blind, and someone had to type "resume X" —
+    which is the one thing this was built to make unnecessary."""
+    from palacelib import rooms, state
+    st = state.upsert(audit.load_state(lay), "orchard", "pump quoted",
+                      "chase Dana on the spec sheet")
+    lay.state.write_text(state.render(st), encoding="utf-8")
+
+    out = hooks.on_session_start(lay, start_payload(repo), today=TODAY)
+    text = hooks.injected_text(out, "claude")
+    assert "orchard" in text
+    assert "chase Dana on the spec sheet" in text, "the next step is the point"
+
+
+def test_it_says_how_long_the_room_has_been_sitting(lay, repo, prof):
+    """A room that last spoke two months ago is telling you something
+    different from one that spoke yesterday, and the agent should act
+    differently."""
+    text = hooks.injected_text(
+        hooks.on_session_start(lay, start_payload(repo), today=TODAY), "claude")
+    assert "days" in text
+
+
+def test_it_points_at_the_full_pack_rather_than_pasting_it(lay, repo):
+    """A real room's brief runs to 25,000 characters. Injecting that into
+    every session would be a tax on all of them; naming the tool costs a
+    line."""
+    text = hooks.injected_text(
+        hooks.on_session_start(lay, start_payload(repo), today=TODAY), "claude")
+    assert "palace_brief" in text or "palace brief" in text
+    assert len(text) < 1200, f"{len(text)} characters on every session"
+
+
+def test_it_names_what_is_waiting_on_someone_else(lay, repo, prof):
+    """Resuming a project where the ball is with somebody usually means
+    chasing, not working. Knowing that before starting is the difference
+    between two minutes and an afternoon."""
+    from palacelib import rooms
+    room = rooms.parse(lay.room("orchard").read_text(encoding="utf-8"),
+                       prof.floor_plan)
+    room = rooms.set_section(room, prof.floor_plan.now,
+                             "**Spec**: sent `ball:Dana since:2026-10-01`")
+    lay.room("orchard").write_text(rooms.render(room), encoding="utf-8")
+    text = hooks.injected_text(
+        hooks.on_session_start(lay, start_payload(repo), today=TODAY), "claude")
+    assert "Dana" in text
+
+
+def test_the_unrecorded_nudge_still_arrives_alongside_it(lay, repo):
+    hooks.on_stop(lay, stop_payload(repo, session="earlier"),
+                  evidence=changed(), autoclose="nudge", today=TODAY)
+    text = hooks.injected_text(
+        hooks.on_session_start(lay, start_payload(repo, session="new"),
+                               today=TODAY), "claude")
+    assert "orchard" in text
+    assert "checkpoint" in text.lower(), "the chase for unrecorded work is gone"
+
+
+def test_a_folder_with_no_room_is_still_left_alone(lay, tmp_path):
+    """Orientation is for a project that exists. Speaking up in every folder
+    would be noise, and it would push someone towards a room per errand."""
+    stray = tmp_path / "stray"
+    stray.mkdir()
+    assert hooks.on_session_start(lay, start_payload(stray), today=TODAY) == {}
+
+
+def test_antigravity_is_oriented_in_its_own_shape(lay, repo):
+    out = hooks.on_session_start(lay, start_payload(repo, host="antigravity"),
+                                 today=TODAY, host="antigravity")
+    assert out["injectSteps"][0]["systemMessage"]["systemMessage"]
+
+
+def test_the_orientation_puts_one_fact_per_line(lay, repo, prof):
+    """Run together, the atrium's next step ran straight into the next
+    sentence — "...responder ao Shin Waiting on someone else:". One fact per
+    line reads better and parses better."""
+    from palacelib import state
+    st = state.upsert(audit.load_state(lay), "orchard", "quoted", "chase Dana")
+    lay.state.write_text(state.render(st), encoding="utf-8")
+    text = hooks.injected_text(
+        hooks.on_session_start(lay, start_payload(repo), today=TODAY), "claude")
+    assert len(text.splitlines()) >= 3, text
