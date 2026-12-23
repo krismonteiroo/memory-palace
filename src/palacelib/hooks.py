@@ -138,6 +138,7 @@ def _append_journal(lay: Layout, row: dict, when: dt.date) -> None:
                 "turns": int(existing.get("turns") or 1) + 1,
                 "room": row["room"] or existing.get("room", ""),
                 "last": row["date"],
+                "at": row.get("at") or existing.get("at", ""),
             }
             break
     else:
@@ -247,24 +248,52 @@ def evidence_for(cwd: str) -> dict:
 # ---------------------------------------------------------------- what is due
 
 def unrecorded(lay: Layout, slug: str, when: dt.date) -> list[dict]:
-    """Journal rows for this room that the room itself has not caught up with.
+    """Journal rows for this room that the room has not caught up with.
 
-    "Caught up with" is the room's own date: a room that says today has been
-    told about today. Comparing dates rather than counting checkpoints keeps
-    this honest when someone edits the room by hand, which is the normal way
-    to do it.
+    "Caught up with" is **when the room file was last written**, not what date
+    it claims. Comparing dates was off by up to a day in the worst direction:
+    a room checkpointed in the morning read as having been told about the
+    afternoon, so the nudge went quiet for the rest of the day. The acceptance
+    run caught it; the unit suite never could, because both dates were "today".
+
+    The file's modification time is observable fact, which is the only kind
+    this module deals in — and it needs no cooperation from whoever edits the
+    room, by hand or by command.
     """
-    rooms_map = audit.load_rooms(lay)
-    room = rooms_map.get(slug)
-    updated = (room.updated if room else "") or ""
+    path = lay.room(slug)
+    try:
+        recorded_at = path.stat().st_mtime if path.exists() else 0.0
+    except OSError:
+        recorded_at = 0.0
+
     out = []
     for row in read_journal(lay, when):
         if row.get("room") != slug:
             continue
-        if updated and row.get("date", "") <= updated:
+        if _moment_of(row) <= recorded_at:
             continue
         out.append(row)
     return out
+
+
+def _moment_of(row: dict) -> float:
+    """When this session last touched anything, as a timestamp.
+
+    A row written before this field existed falls back to the end of its day,
+    which keeps an old journal readable without pretending to a precision it
+    never had.
+    """
+    stamp = row.get("at") or ""
+    if stamp:
+        try:
+            return dt.datetime.fromisoformat(stamp).timestamp()
+        except ValueError:
+            pass
+    try:
+        day = dt.date.fromisoformat(row.get("date", ""))
+    except ValueError:
+        return 0.0
+    return dt.datetime.combine(day, dt.time.max).timestamp()
 
 
 # ---------------------------------------------------------------- the texts
@@ -359,7 +388,10 @@ def on_stop(lay: Layout, payload: dict, evidence: dict,
 
     slug = room_for(lay, cwd)
     _append_journal(lay, {
-        "date": today.isoformat(), "host": host, "session": session,
+        "date": today.isoformat(), # full precision on purpose: truncating to the second made a turn
+        # look older than a room file written in the same second
+        "at": dt.datetime.now().isoformat(),
+        "host": host, "session": session,
         "cwd": cwd, "room": slug,
         "files_changed": files,
         "lines_changed": int(evidence.get("lines_changed") or 0),

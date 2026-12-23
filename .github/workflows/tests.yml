@@ -29,6 +29,11 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
+      - name: End to end, the way a person drives it
+        run: python tests/acceptance.py
+        env:
+          PYTHONPATH: src
+
       - name: The example palace must work on a fresh clone
         run: |
           python -m palacelib --demo check --okf

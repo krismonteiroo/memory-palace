@@ -249,7 +249,14 @@ def test_session_start_names_what_went_unrecorded(lay, repo, prof):
 
 
 def test_the_nudge_counts_only_sessions_newer_than_the_room(lay, repo, prof):
-    """A room updated after the work was done is a room that was recorded."""
+    """A room written after the work was done is a room that was recorded.
+
+    "After" is the room file's own modification time, set explicitly here: in
+    real use the checkpoint is minutes later, and in a test it lands in the
+    same tick of a clock that cannot separate them.
+    """
+    import os
+    import time
     from palacelib import rooms
     hooks.on_stop(lay, stop_payload(repo), evidence=changed(),
                   autoclose="nudge", today=TODAY)
@@ -257,7 +264,8 @@ def test_the_nudge_counts_only_sessions_newer_than_the_room(lay, repo, prof):
                        prof.floor_plan)
     lay.room("orchard").write_text(
         rooms.render(rooms.touch(room, TODAY.isoformat())), encoding="utf-8")
-    # the room now claims today, so today's sessions are accounted for
+    later = time.time() + 60
+    os.utime(lay.room("orchard"), (later, later))
     assert hooks.on_session_start(lay, start_payload(repo), today=TODAY) == {}
 
 
@@ -556,3 +564,56 @@ def test_a_tilde_repo_path_is_not_a_relative_one(lay, prof, sandboxed_home):
         encoding="utf-8")
     assert not any("relative" in p for p in audit.problems(lay))
     assert hooks.room_for(lay, str(target)) == "orchard"
+
+
+# ======================================================================
+#  "already recorded" is a moment, not a day
+# ======================================================================
+
+def test_work_done_after_a_checkpoint_on_the_same_day_still_counts(lay, repo,
+                                                                   prof):
+    """Caught by the acceptance run, not by the suite. The room's date and the
+    journal row's date were both "today", and the comparison excluded equal
+    dates — so a room checkpointed in the morning never nudged about the
+    afternoon. The one thing meant to replace someone remembering was silently
+    off for a whole day at a time."""
+    from palacelib import rooms
+    room = rooms.parse(lay.room("orchard").read_text(encoding="utf-8"),
+                       prof.floor_plan)
+    lay.room("orchard").write_text(
+        rooms.render(rooms.touch(room, TODAY.isoformat())), encoding="utf-8")
+
+    hooks.on_stop(lay, stop_payload(repo, session="afternoon"),
+                  evidence=changed(), autoclose="nudge", today=TODAY)
+    assert hooks.unrecorded(lay, "orchard", TODAY), \
+        "same-day work after a checkpoint reads as recorded"
+
+
+def test_work_done_before_the_checkpoint_does_not_count(lay, repo, prof):
+    """The other half: the checkpoint has to actually silence what it
+    recorded, or the nudge cries wolf every session.
+
+    The room's modification time is set explicitly rather than by writing and
+    hoping. In real use the two are minutes apart; in a test they land in the
+    same tick of a clock that cannot tell them apart, and that is a race in
+    the test, not behaviour worth having.
+    """
+    import os
+    import time
+    from palacelib import rooms
+    hooks.on_stop(lay, stop_payload(repo, session="morning"),
+                  evidence=changed(), autoclose="nudge", today=TODAY)
+    room = rooms.parse(lay.room("orchard").read_text(encoding="utf-8"),
+                       prof.floor_plan)
+    lay.room("orchard").write_text(
+        rooms.render(rooms.touch(room, TODAY.isoformat())), encoding="utf-8")
+    later = time.time() + 60
+    os.utime(lay.room("orchard"), (later, later))
+    assert hooks.unrecorded(lay, "orchard", TODAY) == []
+
+
+def test_a_journal_row_carries_the_moment_not_just_the_day(lay, repo):
+    hooks.on_stop(lay, stop_payload(repo), evidence=changed(),
+                  autoclose="nudge", today=TODAY)
+    row = hooks.read_journal(lay, TODAY)[0]
+    assert "at" in row and "T" in row["at"], row

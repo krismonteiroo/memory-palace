@@ -153,6 +153,24 @@ because it is the engine's and has to be read by tools:
 **Spec sheet**: sent 01/10, no answer `ball:Dana since:2026-10-01 blocked`
 ```
 
+## Testing
+
+```bash
+pytest                                        # the suite
+python tests/acceptance.py                    # end to end, as a person drives it
+PALACE_GOLDEN=~/memory python tests/acceptance.py   # ...reading a real palace too
+```
+
+The acceptance run is not a second copy of the suite. It makes a palace from
+nothing, lives a project through it, wires and unwires a host, talks MCP over a
+pipe, and feeds the lifecycle hooks the payloads their hosts really send — then
+reads a real palace, if you point it at one, and asserts it changed nothing.
+
+It exists because some defects are invisible to a unit test by construction. On
+its first run it caught the nudge going silent for a whole day after a
+checkpoint: the room's date and the journal row's date were both "today", each
+correct on its own, and only the comparison between them was wrong.
+
 ## Before you publish anything
 
 If you develop the engine from inside your own palace — which is how this one
