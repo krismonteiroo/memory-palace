@@ -108,10 +108,75 @@ def read_journal(lay: Layout, when: dt.date) -> list[dict]:
 
 
 def _append_journal(lay: Layout, row: dict, when: dt.date) -> None:
+    """One row per session, updated in place — never one per turn.
+
+    Written per turn, a single day of ordinary work produced 234 rows for 14
+    sessions, and the nudge counts rows and calls them "session(s)". The one
+    line meant to replace someone remembering was off by an order of
+    magnitude. A session is the unit a person thinks in, so it is the unit
+    here.
+
+    The month is rewritten rather than appended to. A journal of one row per
+    session stays small, and rewriting keeps it a plain list anyone can read
+    instead of a log that needs compacting later.
+    """
     path = journal_path(lay, when)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="") as fh:
-        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    rows = read_journal(lay, when)
+
+    for i, existing in enumerate(rows):
+        if (existing.get("session") == row["session"]
+                and existing.get("cwd") == row["cwd"]):
+            rows[i] = {
+                **existing,
+                # the high-water mark: what this session touched, not what the
+                # last turn happened to leave uncommitted
+                "files_changed": max(int(existing.get("files_changed") or 0),
+                                     row["files_changed"]),
+                "lines_changed": max(int(existing.get("lines_changed") or 0),
+                                     row["lines_changed"]),
+                "turns": int(existing.get("turns") or 1) + 1,
+                "room": row["room"] or existing.get("room", ""),
+                "last": row["date"],
+            }
+            break
+    else:
+        rows.append({**row, "turns": 1, "last": row["date"]})
+
+    path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+        encoding="utf-8", newline="")
+
+
+def unclaimed_folders(lay: Layout, when: dt.date) -> list[dict]:
+    """Folders that keep coming back and that no room owns.
+
+    This is the birth threshold talking: "the work came back in a second
+    session" is the first of its four conditions, and nothing counted it until
+    now. Most-recorded first, so the top of the list is the folder most likely
+    to deserve a room.
+    """
+    counts: dict[str, dict] = {}
+    for row in read_journal(lay, when):
+        if row.get("room"):
+            continue
+        cwd = row.get("cwd") or ""
+        if not cwd:
+            continue
+        seen = counts.setdefault(cwd, {"cwd": cwd, "sessions": 0, "files": 0})
+        seen["sessions"] += 1
+        seen["files"] += int(row.get("files_changed") or 0)
+    return sorted(counts.values(), key=lambda c: -c["sessions"])
+
+
+def is_unanchored(repo: str) -> bool:
+    """True for a path that means a different place depending on where you
+    stand. ``~/projects/thing`` is anchored at the home directory and is fine;
+    ``projects/thing`` is not."""
+    text = str(repo).strip()
+    if not text:
+        return False
+    return not (text.startswith("~") or Path(text).is_absolute())
 
 
 def room_for(lay: Layout, cwd: str) -> str:
@@ -123,12 +188,16 @@ def room_for(lay: Layout, cwd: str) -> str:
     except OSError:
         return ""
     for slug, room in audit.load_rooms(lay).items():
-        if room.repo:
-            try:
-                if Path(room.repo).resolve() == target:
-                    return slug
-            except OSError:
-                continue
+        if not room.repo or is_unanchored(room.repo):
+            # an unanchored `repo:` resolves against whatever directory the
+            # hook happens to run in: it would match almost nothing, and the
+            # once it matched it would be the wrong folder. `check` says so.
+            continue
+        try:
+            if Path(room.repo).expanduser().resolve() == target:
+                return slug
+        except OSError:
+            continue
     return ""
 
 

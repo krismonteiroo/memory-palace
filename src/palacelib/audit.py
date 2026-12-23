@@ -18,7 +18,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import anchor, decisions, okf, rooms, state
+from . import anchor, decisions, hooks, okf, rooms, state
 from .anchor import Layout
 
 
@@ -65,6 +65,10 @@ def problems(lay: Layout) -> list[str]:
             if cid not in known_ids:
                 found.append(f"rooms/{slug}.md: cites {cid}, which is not in "
                              f"decisions.md")
+        if room.repo and hooks.is_unanchored(room.repo):
+            found.append(f"rooms/{slug}.md: repo {room.repo!r} is a relative "
+                         f"path; it resolves against whatever directory a "
+                         f"command runs in, so nothing will reliably match it")
         for corridor in room.corridors:
             if anchor.slugify(corridor) not in room_map:
                 found.append(f"rooms/{slug}.md: corridor [[{corridor}]] leads "

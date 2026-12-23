@@ -443,3 +443,116 @@ def test_the_hook_reads_the_autoclose_setting_from_the_palace(home, repo, lay):
         text.replace('autoclose = "nudge"', 'autoclose = "off"'), encoding="utf-8")
     rc, out = run_hook(home, "stop", stop_payload(repo))
     assert rc == 0 and out.strip() in ("", "{}")
+
+
+# ======================================================================
+#  one row per session, not per turn
+# ======================================================================
+
+def test_a_second_turn_in_one_session_updates_its_row_instead_of_adding_one(
+        lay, repo):
+    """Found in production on day one: 14 sessions had written 234 rows, and
+    the nudge counts rows and calls them "session(s)". The one line designed
+    to replace someone remembering was reporting a number that was wrong by
+    more than an order of magnitude."""
+    for _ in range(5):
+        hooks.on_stop(lay, stop_payload(repo), evidence=changed(2),
+                      autoclose="nudge", today=TODAY)
+    rows = hooks.read_journal(lay, TODAY)
+    assert len(rows) == 1, f"five turns wrote {len(rows)} rows"
+
+
+def test_the_row_accumulates_what_the_session_touched(lay, repo):
+    hooks.on_stop(lay, stop_payload(repo), evidence=changed(2),
+                  autoclose="nudge", today=TODAY)
+    hooks.on_stop(lay, stop_payload(repo), evidence=changed(7),
+                  autoclose="nudge", today=TODAY)
+    row = hooks.read_journal(lay, TODAY)[0]
+    assert row["files_changed"] == 7, "the high-water mark is what was touched"
+    assert row["turns"] == 2
+
+
+def test_two_sessions_in_one_folder_are_two_rows(lay, repo):
+    hooks.on_stop(lay, stop_payload(repo, session="a"), evidence=changed(),
+                  autoclose="nudge", today=TODAY)
+    hooks.on_stop(lay, stop_payload(repo, session="b"), evidence=changed(),
+                  autoclose="nudge", today=TODAY)
+    assert len(hooks.read_journal(lay, TODAY)) == 2
+
+
+def test_the_nudge_counts_sessions_because_rows_are_sessions(lay, repo):
+    for n in range(3):
+        for _ in range(4):           # four turns each
+            hooks.on_stop(lay, stop_payload(repo, session=f"s{n}"),
+                          evidence=changed(), autoclose="nudge", today=TODAY)
+    out = hooks.on_session_start(lay, start_payload(repo, session="new"),
+                                 today=TODAY)
+    assert "3 session" in hooks.injected_text(out, "claude")
+
+
+# ======================================================================
+#  a folder nobody claims is a signal, not noise
+# ======================================================================
+
+def test_an_unclaimed_folder_is_still_recorded(lay, tmp_path):
+    """"This folder came back fourteen times" is the birth threshold talking.
+    Dropping those rows would throw away the one piece of evidence that says
+    a room should exist."""
+    stray = tmp_path / "stray"
+    stray.mkdir()
+    hooks.on_stop(lay, stop_payload(stray, session="s1"), evidence=changed(),
+                  autoclose="nudge", today=TODAY)
+    assert [r["cwd"] for r in hooks.read_journal(lay, TODAY)] == [str(stray)]
+
+
+def test_folders_that_keep_coming_back_can_be_counted(lay, tmp_path):
+    stray = tmp_path / "stray"
+    stray.mkdir()
+    for n in range(4):
+        hooks.on_stop(lay, stop_payload(stray, session=f"s{n}"),
+                      evidence=changed(), autoclose="nudge", today=TODAY)
+    recurring = hooks.unclaimed_folders(lay, TODAY)
+    assert recurring and recurring[0]["sessions"] == 4
+    assert recurring[0]["cwd"] == str(stray)
+
+
+# ======================================================================
+#  a room's repo must be a real place
+# ======================================================================
+
+def test_a_relative_repo_path_never_matches_a_folder(lay, prof, tmp_path):
+    """`repo: selex-translate` resolves against whatever directory the hook
+    happens to run in. It would match almost nothing, and the one time it
+    matched it would be the wrong folder — which is worse."""
+    from palacelib import rooms
+    room = rooms.parse(lay.room("orchard").read_text(encoding="utf-8"),
+                       prof.floor_plan)
+    lay.room("orchard").write_text(
+        rooms.render(rooms.set_meta(room, "repo", "orchard")), encoding="utf-8")
+    somewhere = tmp_path / "orchard"
+    somewhere.mkdir()
+    assert hooks.room_for(lay, str(somewhere)) == ""
+
+
+def test_check_says_so_when_a_room_declares_a_relative_repo(lay, prof):
+    from palacelib import audit, rooms
+    room = rooms.parse(lay.room("orchard").read_text(encoding="utf-8"),
+                       prof.floor_plan)
+    lay.room("orchard").write_text(
+        rooms.render(rooms.set_meta(room, "repo", "orchard")), encoding="utf-8")
+    assert any("relative" in p for p in audit.problems(lay))
+
+
+def test_a_tilde_repo_path_is_not_a_relative_one(lay, prof, sandboxed_home):
+    """`~/projects/thing` is anchored at the home directory and means the same
+    thing from anywhere. Only a path with no anchor at all is ambiguous."""
+    from palacelib import audit, rooms
+    target = sandboxed_home / "projects" / "orchard"
+    target.mkdir(parents=True)
+    room = rooms.parse(lay.room("orchard").read_text(encoding="utf-8"),
+                       prof.floor_plan)
+    lay.room("orchard").write_text(
+        rooms.render(rooms.set_meta(room, "repo", "~/projects/orchard")),
+        encoding="utf-8")
+    assert not any("relative" in p for p in audit.problems(lay))
+    assert hooks.room_for(lay, str(target)) == "orchard"
